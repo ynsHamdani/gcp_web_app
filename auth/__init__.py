@@ -6,7 +6,8 @@ import os
 from datetime import timedelta
 from urllib.parse import urlparse
 
-from flask import abort, redirect, request, session, url_for
+from flask import Response, abort, jsonify, redirect, request, session, url_for
+from sqlalchemy.exc import OperationalError
 from flask_login import LoginManager, current_user, logout_user
 
 from auth.routes import create_auth_blueprint
@@ -61,11 +62,12 @@ def init_auth(server, user_store, *, secret_key: str, raster_signing_key: str | 
             server.config["MAX_CONTENT_LENGTH"] = dash_request_max_content_length(
                 int(settings.get("max_upload_size_mb", 256))
             )
-        except Exception as exc:
+        except Exception:
+            server.logger.exception("Could not initialize database-backed authentication settings.")
             raise RuntimeError(
-                "Admin production database migration 003 is missing or unavailable. "
-                "Run migrations/003_admin_production_up.sql before starting app1.py."
-            ) from exc
+                "The application database is temporarily unavailable or required migration 003 is missing. "
+                "Check connectivity and verify migrations/003_admin_production_up.sql before restarting."
+            ) from None
 
     session_store_enabled = callable(getattr(user_store, "touch_session", None))
 
@@ -99,8 +101,9 @@ def init_auth(server, user_store, *, secret_key: str, raster_signing_key: str | 
             try:
                 configured_mb = int(settings_store.get_value("max_upload_size_mb", 256))
                 server.config["MAX_CONTENT_LENGTH"] = dash_request_max_content_length(configured_mb)
-            except Exception as exc:
-                abort(503, description=f"Could not load upload-size configuration: {exc}")
+            except Exception:
+                server.logger.exception("Could not load upload-size configuration.")
+                abort(503, description="A required service is temporarily unavailable. Check your connection and try again.")
 
         # Validate every authenticated browser request, including admin Dash
         # callback endpoints. This makes session revocation effective on the
@@ -176,8 +179,13 @@ def init_auth(server, user_store, *, secret_key: str, raster_signing_key: str | 
         is_admin_page = request.path == "/admin" or request.path.startswith("/admin/")
         is_dash_endpoint = "/_dash" in request.path
         is_static_asset = request.path.startswith("/assets/")
+        # Do not dereference current_user while finalizing a response. Flask-Login's
+        # user_loader performs a database query; if PostgreSQL is unreachable,
+        # that second lookup can mask the original exception and expose a traceback.
+        # Conservatively mark every dynamic response private; only static assets
+        # are eligible for normal browser/proxy caching.
         is_private_content = (
-            (current_user.is_authenticated and not is_static_asset)
+            not is_static_asset
             or is_signed_raster or is_auth_page or is_admin_page or is_dash_endpoint
         )
         if is_private_content:
@@ -191,6 +199,40 @@ def init_auth(server, user_store, *, secret_key: str, raster_signing_key: str | 
             }
             vary_values.add("Cookie")
             response.headers["Vary"] = ", ".join(sorted(vary_values))
+        return response
+
+
+    @server.errorhandler(OperationalError)
+    def handle_database_operational_error(error):
+        """Return a generic 503 for database outages; retain details only in logs."""
+        server.logger.error(
+            "Database operation failed while serving %s %s.",
+            request.method,
+            request.path,
+            exc_info=(type(error), error, error.__traceback__),
+        )
+        public_message = (
+            "The application database is temporarily unreachable. "
+            "Check your internet connection and try again."
+        )
+        if "/_dash" in request.path:
+            response = jsonify({
+                "error": "service_unavailable",
+                "message": public_message,
+            })
+            response.status_code = 503
+        else:
+            response = Response(
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                "<title>Service temporarily unavailable</title></head><body>"
+                "<main><h1>Service temporarily unavailable</h1><p>"
+                + public_message
+                + "</p></main></body></html>",
+                status=503,
+                content_type="text/html; charset=utf-8",
+            )
+        response.headers["Retry-After"] = "30"
         return response
 
     return login_manager

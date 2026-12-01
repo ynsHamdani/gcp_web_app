@@ -242,17 +242,106 @@ class CoverageAssignmentStore:
             "assigned_feature_count": int(row["assigned_feature_count"]),
         } for row in rows]
 
-    def query_student_geojson(self, *, student_id: int, layer_id: int, bounds: dict[str, float], zoom: float = 10, max_features: int = 2500) -> dict:
-        """Return the student's assigned polygons visible in one map viewport."""
+    def list_student_geojson(
+        self, *, student_id: int, layer_id: int, max_features: int = 10000,
+    ) -> dict:
+        """Return all polygons assigned to one student for initial map render.
+
+        The payload is bounded to avoid sending unbounded GeoJSON to a browser.
+        Regular map interaction continues to use query_student_geojson(), which
+        is spatially limited to the active viewport.
+        """
+        student_id = self._positive_id(student_id, "student_id")
+        layer_id = self._positive_id(layer_id, "coverage_layer_id")
+        max_features = int(max_features)
+        if max_features < 1:
+            raise ValueError("max_features must be positive.")
+        sql = text("""
+            SELECT f.coverage_feature_id, f.source_feature_key, f.feature_label,
+                   f.attributes,
+                   COALESCE(t.objective, '') AS objective,
+                   COALESCE(t.instructions, '') AS instructions,
+                   ST_AsGeoJSON(ST_Transform(
+                       ST_SimplifyPreserveTopology(f.geom, 1.5), 4326
+                   ), 5)::json AS geometry
+            FROM coverage_feature_assignments a
+            JOIN coverage_features f ON f.coverage_feature_id = a.coverage_feature_id
+            JOIN coverage_layers l ON l.coverage_layer_id = f.coverage_layer_id
+            JOIN users u ON u.user_id = a.student_id
+            LEFT JOIN coverage_feature_tasks t
+              ON t.coverage_feature_id = f.coverage_feature_id
+            WHERE a.student_id = :student_id
+              AND f.coverage_layer_id = :layer_id
+              AND u.user_role = 'student' AND u.is_active = TRUE
+              AND l.is_active = TRUE AND COALESCE(l.is_suppressed, FALSE) = FALSE
+            ORDER BY f.coverage_feature_id
+            LIMIT :limit_plus_one
+        """)
+        with self.engine.connect() as connection:
+            rows = connection.execute(sql, {
+                "student_id": student_id,
+                "layer_id": layer_id,
+                "limit_plus_one": max_features + 1,
+            }).mappings().all()
+        if len(rows) > max_features:
+            return {
+                "geojson": _EMPTY_FC,
+                "too_many_features": True,
+                "feature_count": len(rows),
+            }
+
+        import json
+        features = []
+        for row in rows:
+            geometry = row["geometry"]
+            if isinstance(geometry, str):
+                geometry = json.loads(geometry)
+            if not geometry:
+                continue
+            attrs = row["attributes"]
+            if isinstance(attrs, str):
+                attrs = json.loads(attrs)
+            features.append({
+                "type": "Feature",
+                "id": int(row["coverage_feature_id"]),
+                "geometry": geometry,
+                "properties": {
+                    "coverage_feature_id": int(row["coverage_feature_id"]),
+                    "source_feature_key": row["source_feature_key"],
+                    "feature_label": row["feature_label"],
+                    "attributes": attrs if isinstance(attrs, dict) else {},
+                    "objective": str(row.get("objective") or ""),
+                    "instructions": str(row.get("instructions") or ""),
+                },
+            })
+        return {
+            "geojson": {"type": "FeatureCollection", "features": features},
+            "too_many_features": False,
+            "feature_count": len(features),
+        }
+
+    def query_student_geojson(
+        self, *, student_id: int, layer_id: int,
+        bounds: dict[str, float], zoom: float = 10,
+    ) -> dict:
+        """Return every assigned polygon intersecting one map viewport.
+
+        No feature-count cap is applied: the previous cap returned an empty
+        FeatureCollection above 2,500 features, making complete layers vanish
+        when zooming out. Results are deterministic and all intersecting
+        features are retained. Only their geometry detail is simplified using
+        a scale-aware, topology-preserving tolerance.
+        """
+        from services.coverage_assignment import viewport_simplification_tolerance
+
         student_id = self._positive_id(student_id, "student_id")
         layer_id = self._positive_id(layer_id, "coverage_layer_id")
         values = {key: float(bounds[key]) for key in ("west", "south", "east", "north")}
         if not (-180 <= values["west"] < values["east"] <= 180 and -90 <= values["south"] < values["north"] <= 90):
             raise ValueError("The map viewport bounds are invalid.")
-        zoom_value = max(0.0, float(zoom))
-        tolerance = 0.0 if zoom_value >= 16 else (0.25 if zoom_value >= 14 else (0.75 if zoom_value >= 11 else 2.0))
+        tolerance = viewport_simplification_tolerance(values, zoom)
         params = {"student_id": student_id, "layer_id": layer_id, **values,
-                  "tolerance": tolerance, "limit_plus_one": int(max_features) + 1}
+                  "tolerance": tolerance}
         sql = text("""
             WITH viewport AS (
                 SELECT ST_Transform(ST_MakeEnvelope(:west, :south, :east, :north, 4326), 25832) AS geom
@@ -273,21 +362,20 @@ class CoverageAssignmentStore:
                   AND u.user_role = 'student' AND u.is_active = TRUE
                   AND l.is_active = TRUE AND COALESCE(l.is_suppressed, FALSE) = FALSE
                   AND f.geom && v.geom AND ST_Intersects(f.geom, v.geom)
-                ORDER BY f.coverage_feature_id
-                LIMIT :limit_plus_one
             )
             SELECT coverage_feature_id, source_feature_key, feature_label, attributes,
                    objective, instructions,
                    ST_AsGeoJSON(ST_Transform(
-                       CASE WHEN :tolerance > 0 THEN ST_SimplifyPreserveTopology(geom, :tolerance) ELSE geom END,
+                       CASE WHEN :tolerance > 0
+                            THEN ST_SimplifyPreserveTopology(geom, :tolerance)
+                            ELSE geom END,
                        4326
-                   ), 5)::json AS geometry
-            FROM visible ORDER BY coverage_feature_id
+                   ), 7)::json AS geometry
+            FROM visible
+            ORDER BY coverage_feature_id
         """)
         with self.engine.connect() as connection:
             rows = connection.execute(sql, params).mappings().all()
-        if len(rows) > max_features:
-            return {"geojson": _EMPTY_FC, "too_many_features": True, "feature_count_in_view": len(rows)}
 
         import json
         features = []
@@ -310,5 +398,8 @@ class CoverageAssignmentStore:
                     "instructions": str(row.get("instructions") or ""),
                 },
             })
-        return {"geojson": {"type": "FeatureCollection", "features": features},
-                "too_many_features": False, "feature_count_in_view": len(features)}
+        return {
+            "geojson": {"type": "FeatureCollection", "features": features},
+            "too_many_features": False,
+            "feature_count_in_view": len(features),
+        }

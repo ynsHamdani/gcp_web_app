@@ -11,7 +11,7 @@ from pyproj import Transformer
 from config import GCP_CRS
 from flask_login import current_user
 from database.db import get_db_pool
-from maps.gcp import build_gcp_layer_children
+from maps.pending_gcp import build_pending_gcp_layer_children
 from models.gcp import (
     build_gcp_record,
     displacement_m,
@@ -422,6 +422,17 @@ def register_gcp_callbacks(app, store: GCPStore):
                     delete_disabled=True,
                 )
 
+            if len(selected_rows) > 1:
+                return _no_change_return(
+                    collection_active,
+                    status=(
+                        f"{len(selected_rows)} GCPs selected for export. "
+                        "Select one GCP to enable deletion."
+                    ),
+                    selected_id=None,
+                    delete_disabled=True,
+                )
+
             selected_id = selected_rows[0].get("gcp_id")
             if not selected_id:
                 return _no_change_return(
@@ -440,9 +451,19 @@ def register_gcp_callbacks(app, store: GCPStore):
         # Delete selected GCP
         # -------------------------------------------------
         if triggered == "delete-gcp-button":
-            gcp_id = selected_gcp_id
-            if not gcp_id and selected_rows:
-                gcp_id = selected_rows[0].get("gcp_id")
+            # Use the current grid selection, not the cached single-ID store.
+            # This closes the small race between multi-select and delete clicks.
+            if len(selected_rows) > 1:
+                return _no_change_return(
+                    collection_active,
+                    status=(
+                        f"{len(selected_rows)} GCPs are selected. "
+                        "Select exactly one GCP to delete."
+                    ),
+                    selected_id=None,
+                    delete_disabled=True,
+                )
+            gcp_id = selected_rows[0].get("gcp_id") if selected_rows else None
 
             if not gcp_id:
                 return _no_change_return(
@@ -737,8 +758,8 @@ def register_gcp_callbacks(app, store: GCPStore):
     # -----------------------------------------------------
 
     @app.callback(
-        Output("reference-gcp-layer", "children"),
-        Output("historical-gcp-layer", "children"),
+        Output("reference-pending-gcp-layer", "children"),
+        Output("historical-pending-gcp-layer", "children"),
         Output("gcp-table", "rowData"),
         Input("gcp-records", "data"),
         Input("gcp-pending", "data"),
@@ -748,20 +769,8 @@ def register_gcp_callbacks(app, store: GCPStore):
     def render_gcp_state(records, pending, selected_gcp_id, collection_active):
         records = records or []
 
-        reference_children = build_gcp_layer_children(
-            records,
-            pending,
-            selected_gcp_id,
-            "reference",
-            collection_active=collection_active,
-        )
-        historical_children = build_gcp_layer_children(
-            records,
-            pending,
-            selected_gcp_id,
-            "historical",
-            collection_active=collection_active,
-        )
+        reference_children = build_pending_gcp_layer_children(pending, "reference")
+        historical_children = build_pending_gcp_layer_children(pending, "historical")
         # Starting or stopping collection only changes how confirmed map
         # features interact. Do not rewrite table rowData and disturb selection.
         rows = no_update if ctx.triggered_id == "gcp-collection-active" else [

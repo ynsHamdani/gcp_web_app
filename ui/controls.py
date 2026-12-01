@@ -117,6 +117,7 @@ def create_app_layout(
     csrf_token=None,
     context_categories=None,
     student_coverage_layers=None,
+    student_coverage_geojson=None,
 ):
     """Build the complete application layout."""
 
@@ -138,6 +139,7 @@ def create_app_layout(
                 csrf_token=csrf_token,
                 context_categories=context_categories,
                 student_coverage_layers=student_coverage_layers,
+                student_coverage_geojson=student_coverage_geojson,
             ),
             *create_zoom_controls(),
 

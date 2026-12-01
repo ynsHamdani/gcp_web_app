@@ -57,14 +57,29 @@ def test_student_confirmed_gcps_are_clustered_and_disabled_during_collection():
 
 
 def test_student_collection_state_rebuild_does_not_rewrite_table_or_move_map():
+    # The unified confirmed-GCP layer now lives in callbacks/shared_gcp.py.
+    # callbacks/gcp.py only renders the separate, transient pending marker.
     source = read("callbacks/gcp.py")
+    shared_source = read("callbacks/shared_gcp.py")
+
+    # The student collection state remains an input to the pending/table callback,
+    # and that callback must not rewrite table rows when only the state changes.
     assert 'Input("gcp-collection-active", "data")' in source
-    assert 'collection_active=collection_active' in source
     assert 'ctx.triggered_id == "gcp-collection-active"' in source
     assert "rows = no_update" in source
-    assert "setView(" not in source
-    assert "flyTo(" not in source
-    assert "fitBounds(" not in source
+
+    # The same state is consumed by the unified own+peer cluster callback.
+    # It disables feature interaction and cluster-click zoom while collecting.
+    assert 'Input("gcp-collection-active", "data")' in shared_source
+    assert 'State("gcp-collection-active", "data")' in shared_source
+    assert "active = bool(collection_active)" in shared_source
+    assert '"interactive": not active' in shared_source
+    assert '"zoom_to_bounds_on_click": not active' in shared_source
+
+    # Collection-state updates must never programmatically move either map.
+    for forbidden in ("setView(", "flyTo(", "fitBounds("):
+        assert forbidden not in source
+        assert forbidden not in shared_source
 
 
 def test_pending_reference_marker_stays_fixed_and_historical_marker_stays_draggable():

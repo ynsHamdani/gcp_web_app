@@ -21,6 +21,11 @@ prj_str.txt
 *.stage2_super_admin_backups/
 *.stage2_super_admin_hotfix_backups/
 
+*.gcp_release_backups/
+*.release1_shared_gcps_backups/
+*.release1_shared_gcps_hotfix_backups/
+*.release1_viewport_consistency_backups/
+
 # Local database credentials
 config.yaml
 config-prod.yaml

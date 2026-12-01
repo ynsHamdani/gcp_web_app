@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,11 +23,18 @@ def test_development_server_defaults_to_loopback_and_environment_debug_flag():
 
 def test_private_responses_are_marked_no_store():
     source = read("auth/__init__.py")
-    assert "(current_user.is_authenticated and not is_static_asset)" in source
-    assert "or is_signed_raster or is_auth_page or is_admin_page or is_dash_endpoint" in source
+    tree = ast.parse(source.lstrip("﻿"))
+    hook = next(
+        node for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef) and node.name == "add_security_headers"
+    )
+    names = {node.id for node in ast.walk(hook) if isinstance(node, ast.Name)}
+    # Response finalization must not dereference Flask-Login's current_user:
+    # its user_loader may need PostgreSQL, which can be offline during an error.
+    assert "current_user" not in names
+    assert "not is_static_asset" in source
     assert 'response.headers["Cache-Control"] = "private, no-store' in source
     assert 'response.headers["Pragma"] = "no-cache"' in source
-
 
 def test_raster_base64_payload_is_size_checked_before_decode():
     source = read("maps/raster.py")

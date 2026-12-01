@@ -87,6 +87,28 @@ def _flatten(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def filter_gcp_export_records(records, selected_rows):
+    """Filter authoritative server-side records by selected table GCP IDs.
+
+    A missing/empty selection means export all records. A non-empty selection
+    always means apply the selected IDs—even when a malformed or stale row
+    contains no usable ID—so it can never silently fall back to exporting all.
+    """
+    authorized_records = list(records or [])
+    if not selected_rows:
+        return authorized_records, False
+
+    selected_ids = {
+        str(row.get("gcp_id")).strip()
+        for row in selected_rows
+        if isinstance(row, Mapping) and row.get("gcp_id") not in (None, "")
+    }
+    return [
+        record for record in authorized_records
+        if str(record.get("gcp_id") or "").strip() in selected_ids
+    ], True
+
+
 def build_gcp_csv(records: Iterable[Mapping[str, Any]]) -> bytes:
     """Return a UTF-8-with-BOM CSV containing GCP and layer metadata.
 

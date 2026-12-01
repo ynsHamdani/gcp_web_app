@@ -279,6 +279,8 @@ def register_raster_callbacks(app):
         State("reference-upload", "filename"),
         State("reference-layer-registry", "data"),
         State("reference-opacity", "value"),
+        State("student-coverage-layer-registry", "data"),
+        State("student-coverage-geojson-registry", "data"),
         prevent_initial_call=True,
     )
     def handle_reference_upload(
@@ -286,6 +288,8 @@ def register_raster_callbacks(app):
         filename,
         layer_registry,
         reference_opacity,
+        student_coverage_layers,
+        student_coverage_geojson,
     ):
         if not contents:
             return (
@@ -324,6 +328,8 @@ def register_raster_callbacks(app):
             children = build_layer_children(
                 registry,
                 "reference-raster-layer",
+                coverage_layers=student_coverage_layers,
+                coverage_geojson=student_coverage_geojson,
             )
 
             options = _layer_options(registry)
@@ -359,6 +365,8 @@ def register_raster_callbacks(app):
         State("historical-upload", "filename"),
         State("historical-layer-registry", "data"),
         State("historical-opacity", "value"),
+        State("student-coverage-layer-registry", "data"),
+        State("student-coverage-geojson-registry", "data"),
         prevent_initial_call=True,
     )
     def handle_historical_upload(
@@ -366,6 +374,8 @@ def register_raster_callbacks(app):
         filename,
         layer_registry,
         historical_opacity,
+        student_coverage_layers,
+        student_coverage_geojson,
     ):
         if not contents:
             return (
@@ -404,6 +414,8 @@ def register_raster_callbacks(app):
             children = build_layer_children(
                 registry,
                 "historical-raster-layer",
+                coverage_layers=student_coverage_layers,
+                coverage_geojson=student_coverage_geojson,
             )
 
             options = _layer_options(registry)

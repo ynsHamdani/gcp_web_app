@@ -82,28 +82,26 @@ def create_gcp_controls():
 
 
 def create_gcp_table(initial_rows=None):
-    """Create the confirmed-GCP table with single-row selection."""
+    """Create the confirmed-GCP table with multi-row export selection."""
     return dag.AgGrid(
         id="gcp-table",
         rowData=initial_rows or [],
         columnDefs=[
             {"field": "gcp_id", "headerName": "GCP"},
-            {"field": "feature_type", "headerName": "Feature"},
             {"field": "reference", "headerName": "Reference"},
             {"field": "historical", "headerName": "Historical"},
             {"field": "offset", "headerName": "Offset"},
-            {"field": "student", "headerName": "Student"},
             {"field": "context_category", "headerName": "Context"},
             {"field": "context_remark", "headerName": "Context remark"},
-            {"field": "status", "headerName": "Status"},
+            {"field": "recorded_at", "headerName": "Timestamp"},
         ],
         defaultColDef={"sortable": True, "filter": True, "resizable": True},
-        dashGridOptions={"animateRows": False, "rowSelection": {"mode": "singleRow"}},
+        dashGridOptions={"animateRows": False, "rowSelection": {"mode": "multiRow", "checkboxes": True, "headerCheckbox": True, "enableClickSelection": True}},
         style={"height": "100%", "width": "100%", "minHeight": "0"},
     )
 
 
-def create_layout(reference_map, historical_map, initial_rows=None, auth_username=None, auth_role=None, csrf_token=None, context_categories=None, student_coverage_layers=None):
+def create_layout(reference_map, historical_map, initial_rows=None, auth_username=None, auth_role=None, csrf_token=None, context_categories=None, student_coverage_layers=None, student_coverage_geojson=None):
     """Build the main student page with a one-click GCP records refresh."""
     gcp_table = create_gcp_table(initial_rows=initial_rows)
     return html.Div(
@@ -166,7 +164,7 @@ def create_layout(reference_map, historical_map, initial_rows=None, auth_usernam
                             html.Div(
                                 className="student-table-actions",
                                 children=[
-                                    html.Button("Export my GCPs (CSV)", id="student-export-gcps", n_clicks=0, className="secondary-button"),
+                                    html.Button("Export selected / all GCPs (CSV)", id="student-export-gcps", n_clicks=0, className="secondary-button"),
                                     html.Button(
                                         "Refresh records",
                                         id="refresh-gcp-button",
@@ -182,7 +180,22 @@ def create_layout(reference_map, historical_map, initial_rows=None, auth_usernam
                     gcp_table,
                 ],
             ),
+            # Per-map viewport sequence stores. Responses from old zoom/pan
+            # requests are ignored so they cannot overwrite a newer view.
+            dcc.Store(id="reference-viewport-request", data=None),
+            dcc.Store(id="historical-viewport-request", data=None),
+            dcc.Store(id="reference-combined-gcp-request", data=None),
+            dcc.Store(id="historical-combined-gcp-request", data=None),
+            dcc.Store(id="shared-gcp-reference-response", data=None),
+            dcc.Store(id="shared-gcp-historical-response", data=None),
+            dcc.Store(id="student-coverage-reference-response", data=None),
+            dcc.Store(id="student-coverage-historical-response", data=None),
             dcc.Store(id="student-coverage-layer-registry", data=student_coverage_layers or []),
+            dcc.Store(id="student-coverage-geojson-registry", data=student_coverage_geojson or {}),
+            dcc.Store(id="reference-coverage-request", data=None),
+            dcc.Store(id="reference-coverage-response", data=None),
+            dcc.Store(id="historical-coverage-request", data=None),
+            dcc.Store(id="historical-coverage-response", data=None),
             dcc.Store(id="gcp-pending", data=None),
             dcc.Store(id="gcp-records", data=initial_rows or []),
             dcc.Store(id="gcp-selected-id", data=None),

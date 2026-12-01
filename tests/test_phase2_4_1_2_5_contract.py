@@ -27,7 +27,10 @@ def test_assignment_store_uses_student_identity_and_viewport_filtering():
     assert "COALESCE(l.is_suppressed, FALSE) = FALSE" in source
     assert "f.geom && v.geom AND ST_Intersects(f.geom, v.geom)" in source
     assert "ST_SimplifyPreserveTopology" in source
-    assert "max_features: int = 2500" in source
+    query = source.split("def query_student_geojson", 1)[1]
+    assert "max_features" not in query
+    assert "LIMIT" not in query.upper()
+    assert "ORDER BY coverage_feature_id" in query
 
 
 def test_only_exactly_one_matching_feature_is_assigned():

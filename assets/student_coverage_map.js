@@ -1,4 +1,4 @@
-/* Assigned work polygons: transparent outline, no hover tooltip, click-only task popup. */
+/* Assigned work polygons: clearly visible but kept below GCP markers. */
 (function () {
     function isGcpCollectionActive() {
         const button = document.getElementById("add-gcp-button");
@@ -15,32 +15,28 @@
         polygonStyle: function () {
             return {
                 color: "#0f766e",
-                weight: 2,
-                opacity: 0.95,
+                weight: 2.5,
+                opacity: 1,
+                lineCap: "round",
+                lineJoin: "round",
                 fill: true,
-                fillOpacity: 0
+                fillColor: "#2dd4bf",
+                fillOpacity: 0.18
             };
         },
         onEachFeature: function (feature, layer) {
             const props = (feature && feature.properties) || {};
             const label = props.feature_label || props.source_feature_key || "Assigned work area";
             layer.on("click", function (event) {
-                // In collection mode, a click on an assigned polygon is also a
-                // valid reference-map click for a new GCP. Do not open a task
-                // popup or stop propagation: the click must reach dl.Map.
                 if (isGcpCollectionActive()) {
                     return;
                 }
-
-                // Outside collection mode, polygon clicks are reserved for
-                // reading task information and must not be treated as map clicks.
                 if (event && event.originalEvent) {
                     L.DomEvent.stopPropagation(event.originalEvent);
                 }
 
                 const root = document.createElement("div");
                 root.className = "student-coverage-task-popup";
-
                 const heading = document.createElement("strong");
                 heading.textContent = String(label);
                 root.appendChild(heading);
@@ -53,7 +49,6 @@
                     objectiveLine.textContent = objective;
                     root.appendChild(objectiveLine);
                 }
-
                 if (instructions) {
                     const details = document.createElement("details");
                     details.className = "student-coverage-instructions";
@@ -70,7 +65,6 @@
                     empty.textContent = "No specific objective or instructions have been provided for this polygon.";
                     root.appendChild(empty);
                 }
-
                 layer.bindPopup(root, { maxWidth: 340, minWidth: 210 }).openPopup();
             });
         }
