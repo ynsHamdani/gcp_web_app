@@ -88,6 +88,8 @@ def create_gcp_table(initial_rows=None):
         rowData=initial_rows or [],
         columnDefs=[
             {"field": "gcp_id", "headerName": "GCP"},
+            {"field": "reference_layer_name", "headerName": "Reference map", "minWidth": 150, "tooltipField": "reference_layer_name"},
+            {"field": "historical_layer_name", "headerName": "Historical map", "minWidth": 150, "tooltipField": "historical_layer_name"},
             {"field": "reference", "headerName": "Reference"},
             {"field": "historical", "headerName": "Historical"},
             {"field": "offset", "headerName": "Offset"},
@@ -96,7 +98,12 @@ def create_gcp_table(initial_rows=None):
             {"field": "recorded_at", "headerName": "Timestamp"},
         ],
         defaultColDef={"sortable": True, "filter": True, "resizable": True},
-        dashGridOptions={"animateRows": False, "rowSelection": {"mode": "multiRow", "checkboxes": True, "headerCheckbox": True, "enableClickSelection": True}},
+        dashGridOptions={
+            "animateRows": False,
+            "rowHeight": 26,
+            "headerHeight": 28,
+            "rowSelection": {"mode": "multiRow", "checkboxes": True, "headerCheckbox": True, "enableClickSelection": True},
+        },
         style={"height": "100%", "width": "100%", "minHeight": "0"},
     )
 
@@ -151,7 +158,7 @@ def create_layout(reference_map, historical_map, initial_rows=None, auth_usernam
                     html.Div(id="student-reference-coverage-status"),
                     html.Div(id="student-historical-coverage-status"),
                 ],
-                style={"fontSize": "11px", "color": "#64748b", "display": "flex", "justifyContent": "space-between", "gap": "12px", "flexWrap": "wrap", "padding": "3px 2px"},
+                style={"display": "none"},
             ),
             create_gcp_controls(),
             html.Div(

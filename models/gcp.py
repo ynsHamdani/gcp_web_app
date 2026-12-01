@@ -141,6 +141,8 @@ def gcp_table_row(record: dict) -> dict:
 
     return {
         "gcp_id": record.get("gcp_id", ""),
+        "reference_layer_name": record.get("reference_layer_name") or "",
+        "historical_layer_name": record.get("historical_layer_name") or "",
         "feature_type": "Point",
         "reference": (
             f"{float(reference.get('x', 0.0)):.3f}, "

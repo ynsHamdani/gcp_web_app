@@ -252,8 +252,12 @@ button:hover {
    TABLE
    ========================================================= */
 
+
+
+
+
 .table-section {
-    height: 190px;
+    height: 160px;
     flex-shrink: 0;
     padding: 8px 12px 12px;
     background: #ffffff;
@@ -362,3 +366,34 @@ button:hover {
         flex-direction: column;
     }
 }
+
+/* Compact student GCP table: retain more visible records in less vertical space. */
+.table-section .ag-cell,
+.table-section .ag-header-cell-text {
+    font-size: 10px !important;
+}
+
+.table-section .ag-cell {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+}
+
+.table-section .ag-header-cell {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+}
+
+
+
+
+.app-container > .maps-area {
+    flex: 1 1 0 !important;
+    min-height: 0;
+}
+
+.app-container > .table-section {
+    height: 270px;
+    flex: 0 0 270px !important;
+    box-sizing: border-box;
+}
+
