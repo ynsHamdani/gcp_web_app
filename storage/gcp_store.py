@@ -19,6 +19,7 @@ Deletion is ownership-aware in the storage layer:
 from typing import Protocol
 
 from database.db import SQLAlchemyPoolAdapter
+from storage.gcp_public_id import decode_gcp_public_id, encode_gcp_public_id
 
 
 class GCPStore(Protocol):
@@ -56,7 +57,7 @@ class PostgresGCPStore:
 
     @staticmethod
     def _display_id(value: int) -> str:
-        return f"GCP-{int(value):04d}"
+        return encode_gcp_public_id(int(value))
 
     @staticmethod
     def _db_id(gcp_id: str | int) -> int:
@@ -66,6 +67,13 @@ class PostgresGCPStore:
         value = str(gcp_id).strip()
 
         if value.upper().startswith("GCP-"):
+            # New codes use the versioned GCP-X prefix. Older GCP-#### values
+            # remain valid so already-shared IDs continue to resolve.
+            if value[4:].upper().startswith("X"):
+                try:
+                    return decode_gcp_public_id(value)
+                except ValueError as exc:
+                    raise KeyError(f"Invalid GCP ID: {gcp_id}") from exc
             value = value[4:]
 
         try:

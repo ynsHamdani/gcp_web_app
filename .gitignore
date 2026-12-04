@@ -25,6 +25,7 @@ prj_str.txt
 *.release1_shared_gcps_backups/
 *.release1_shared_gcps_hotfix_backups/
 *.release1_viewport_consistency_backups/
+*.gcp_public_id_backups/
 
 # Local database credentials
 config.yaml
