@@ -69,7 +69,7 @@ def test_compact_table_css_reduces_table_height_and_cell_typography():
     css = read("assets/style.css")
     match = re.search(r"\.table-section\s*\{([^}]*)\}", css)
     assert match is not None
-    assert re.search(r"height:\s*168px\s*;", match.group(1))
+    assert re.search(r"height:\s*160px\s*;", match.group(1))
     assert ".table-section .ag-cell" in css
     assert ".table-section .ag-header-cell-text" in css
     assert "font-size: 10px !important" in css
