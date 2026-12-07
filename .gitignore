@@ -7,28 +7,10 @@ data/
 *.tiff
 *.log
 prj_str.txt
-*.phase1_semantic_context_backups/
-*.pytest_cache/
-*.mypy_cache/
-*.phase1_1_semantic_gcp_backups/
-*.phase2_3_2_4_backups/
-*.phase2_1_2_2_backups/
-*.phase2_4_1_2_5_backups/
-*.phase2_5_1_backups/
-*.phase2_6_backups/
-*.phase2_6_test_fix_backups/
-*.student_map_fix_backups/
-*.stage2_super_admin_backups/
-*.stage2_super_admin_hotfix_backups/
 
-*.gcp_release_backups/
-*.release1_shared_gcps_backups/
-*.release1_shared_gcps_hotfix_backups/
-*.release1_viewport_consistency_backups/
-*.gcp_public_id_backups/
 
 # Local database credentials
 config.yaml
 config-prod.yaml
 examples-test/
-.stage1_security_backups/
+
