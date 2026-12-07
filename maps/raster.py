@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 import base64
 import hashlib
+from hmac import new as hmac_new
 import math
 import os
 import re
@@ -35,6 +36,7 @@ from rio_cogeo.profiles import cog_profiles
 
 from config import (
     APP_BASE_URL,
+    RASTER_SIGNING_KEY,
     TITILER_URL,
     TEMP_RASTER_DIR,
     TEMP_RASTER_STAGING_DIR,
@@ -95,12 +97,17 @@ def _safe_filename(filename: str) -> str:
     return name
 
 
-def _decode_upload(contents: str) -> bytes:
-    """Decode Dash dcc.Upload contents into raw file bytes."""
+def _decode_upload(contents: str, filename: str = "raster upload") -> bytes:
+    """Check the encoded size, then decode Dash dcc.Upload contents."""
 
     if not contents or "," not in contents:
         raise ValueError("Invalid upload data.")
 
+    # Estimate the decoded size from the base64 length before allocating a
+    # second full-size copy in memory. This applies to both student and admin
+    # raster uploads.
+    from services.runtime_settings import validate_dash_upload_size
+    validate_dash_upload_size(contents, filename or "raster upload")
     _, encoded = contents.split(",", 1)
 
     try:
@@ -136,6 +143,57 @@ def _cog_path(raster_kind: str, sha256: str) -> Path:
     """Return the deterministic COG path for one uploaded raster."""
 
     return _cache_dir(raster_kind, sha256) / f"{sha256}.tif"
+
+
+
+def get_cached_raster_path(
+    raster_kind: str,
+    sha256: str | None,
+) -> Path | None:
+    """Return an existing cached COG, or None if it has expired/is missing.
+
+    ``raster_kind`` must be ``reference`` or ``historical``. Only a 64-digit
+    SHA-256 digest is accepted, so layer metadata cannot become a path traversal
+    vector. This function never creates directories or changes the cache TTL.
+    """
+
+    if raster_kind not in {"reference", "historical"}:
+        raise ValueError("raster_kind must be 'reference' or 'historical'.")
+
+    digest = str(sha256 or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return None
+
+    candidate = TEMP_RASTER_DIR / raster_kind / digest / f"{digest}.tif"
+    return candidate if candidate.is_file() else None
+
+
+
+def create_signed_raster_url(
+    cog_path: Path,
+    ttl_seconds: int = 24 * 60 * 60,
+) -> str:
+    """Create the short-lived HMAC URL consumed by the TiTiler raster route."""
+
+    if not RASTER_SIGNING_KEY or len(RASTER_SIGNING_KEY) < 32:
+        raise RuntimeError("RASTER_SIGNING_KEY is not configured.")
+    path = Path(cog_path).resolve()
+    root = TEMP_RASTER_DIR.resolve()
+    if root not in path.parents or not path.is_file():
+        raise ValueError("The raster path is outside the temporary raster cache or missing.")
+
+    relative_path = path.relative_to(root).as_posix()
+    expires_at = int(time.time()) + max(60, int(ttl_seconds))
+    payload = f"{relative_path}:{expires_at}".encode("utf-8")
+    signature = hmac_new(
+        RASTER_SIGNING_KEY.encode("utf-8"),
+        payload,
+        hashlib.sha256,
+    ).hexdigest()
+    return (
+        f"{APP_BASE_URL.rstrip('/')}/raster/{quote(relative_path, safe='/')}"
+        f"?expires={expires_at}&signature={signature}"
+    )
 
 
 def _touch_path(path: Path) -> None:
@@ -180,11 +238,11 @@ def cleanup_expired_temp_rasters(
         Number of expired cache directories removed.
     """
 
-    ttl = (
-        TEMP_RASTER_TTL_HOURS
-        if ttl_hours is None
-        else float(ttl_hours)
-    )
+    if ttl_hours is None:
+        from services.runtime_settings import raster_ttl_hours
+        ttl = raster_ttl_hours(TEMP_RASTER_TTL_HOURS)
+    else:
+        ttl = float(ttl_hours)
 
     if ttl <= 0:
         raise ValueError("Temporary raster TTL must be greater than zero.")
@@ -265,7 +323,7 @@ def save_uploaded_tiff(
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    data = _decode_upload(contents)
+    data = _decode_upload(contents, filename)
     output_path = output_dir / (
         f"{uuid.uuid4().hex}_{_safe_filename(filename)}"
     )
@@ -683,9 +741,19 @@ def prepare_uploaded_raster(
     # Cleanup old temporary data before doing new work.
     cleanup_expired_temp_rasters()
 
-    data = _decode_upload(contents)
+    data = _decode_upload(contents, filename)
     if not data:
         raise ValueError("The uploaded file is empty.")
+
+    # Enforce the persisted maximum on decoded bytes for both student and
+    # administrator upload paths. Flask also caps the larger Dash request body.
+    from services.runtime_settings import max_upload_size_bytes
+    upload_limit = max_upload_size_bytes()
+    if len(data) > upload_limit:
+        limit_mb = upload_limit // (1024 * 1024)
+        raise ValueError(
+            f"Uploaded raster exceeds the configured maximum of {limit_mb} MB."
+        )
 
     sha256 = _hash_bytes(data)
     cache_dir = _cache_dir(raster_kind, sha256)
@@ -787,9 +855,21 @@ def prepare_uploaded_raster(
     # BUILD TI TILER ASSET
     # -----------------------------------------------------
 
+    if not RASTER_SIGNING_KEY:
+        raise RuntimeError(
+            "RASTER_SIGNING_KEY is missing. Configure it in the app's .env file."
+        )
+
     relative_cog = cog_path.relative_to(TEMP_RASTER_DIR).as_posix()
+    expires_at = int(time.time()) + (24 * 60 * 60)
+    signed_payload = f"{relative_cog}:{expires_at}".encode("utf-8")
+    signature = hmac_new(
+        RASTER_SIGNING_KEY.encode("utf-8"),
+        signed_payload,
+        hashlib.sha256,
+    ).hexdigest()
     raster_url = (
-        f"{APP_BASE_URL.rstrip('/')}/raster/{quote(relative_cog, safe='/')}"
+        f"{APP_BASE_URL.rstrip('/')}/raster/{quote(relative_cog, safe='/')}?expires={expires_at}&signature={signature}"
     )
 
     tile_url, bounds, minzoom, maxzoom = get_titiler_asset(

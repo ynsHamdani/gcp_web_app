@@ -112,6 +112,12 @@ def create_app_layout(
     historical_map,
     initial_records=None,
     initial_rows=None,
+    auth_username=None,
+    auth_role=None,
+    csrf_token=None,
+    context_categories=None,
+    student_coverage_layers=None,
+    student_coverage_geojson=None,
 ):
     """Build the complete application layout."""
 
@@ -128,6 +134,12 @@ def create_app_layout(
                 reference_map=reference_map,
                 historical_map=historical_map,
                 initial_rows=records,
+                auth_username=auth_username,
+                auth_role=auth_role,
+                csrf_token=csrf_token,
+                context_categories=context_categories,
+                student_coverage_layers=student_coverage_layers,
+                student_coverage_geojson=student_coverage_geojson,
             ),
             *create_zoom_controls(),
 

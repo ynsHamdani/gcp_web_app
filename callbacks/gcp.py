@@ -8,9 +8,10 @@ import rasterio
 from dash import Input, Output, State, ctx, no_update
 from pyproj import Transformer
 
-from config import GCP_CRS, GCP_STUDENT_ID
+from config import GCP_CRS
+from flask_login import current_user
 from database.db import get_db_pool
-from maps.gcp import build_gcp_layer_children
+from maps.pending_gcp import build_pending_gcp_layer_children
 from models.gcp import (
     build_gcp_record,
     displacement_m,
@@ -338,6 +339,7 @@ def register_gcp_callbacks(app, store: GCPStore):
         Input("cancel-gcp-button", "n_clicks"),
         Input("gcp-table", "selectedRows"),
         Input("delete-gcp-button", "n_clicks"),
+        Input("refresh-gcp-button", "n_clicks"),
         State("gcp-pending", "data"),
         State("gcp-records", "data"),
         State("gcp-collection-active", "data"),
@@ -356,6 +358,7 @@ def register_gcp_callbacks(app, store: GCPStore):
         cancel_clicks,
         selected_rows,
         delete_clicks,
+        refresh_clicks,
         pending,
         records,
         collection_active,
@@ -365,12 +368,48 @@ def register_gcp_callbacks(app, store: GCPStore):
         reference_registry,
         historical_registry,
     ):
-        del add_clicks, confirm_clicks, cancel_clicks, delete_clicks
+        del add_clicks, confirm_clicks, cancel_clicks, delete_clicks, refresh_clicks
 
         records = records or []
         selected_rows = selected_rows or []
         collection_active = bool(collection_active)
         triggered = ctx.triggered_id
+
+        # -------------------------------------------------
+        # Refresh only the authenticated student's records.
+        # The pending point and selected map/layer state are left untouched.
+        # -------------------------------------------------
+        if triggered == "refresh-gcp-button":
+            if not current_user.is_authenticated or getattr(current_user, "role", None) != "student":
+                raise PermissionError("Only an authenticated student can refresh personal GCP records.")
+            try:
+                refreshed_records = store.list_for_student(int(current_user.get_id()))
+            except Exception as exc:
+                return _no_change_return(
+                    collection_active,
+                    status=f"Could not refresh your GCP records: {exc}",
+                    selected_id=selected_gcp_id,
+                    delete_disabled=not bool(selected_gcp_id),
+                )
+
+            refreshed_ids = {str(record.get("gcp_id")) for record in refreshed_records}
+            keep_selected = selected_gcp_id if str(selected_gcp_id) in refreshed_ids else None
+            if pending:
+                refresh_message = f"Refreshed {len(refreshed_records)} GCP record(s). Pending GCP preserved."
+            else:
+                refresh_message = f"Refreshed {len(refreshed_records)} GCP record(s)."
+            return (
+                no_update,
+                refreshed_records,
+                refresh_message,
+                no_update,
+                no_update,
+                True,
+                collection_active,
+                "Stop GCP" if collection_active else "Add GCP",
+                keep_selected,
+                not bool(keep_selected),
+            )
 
         # -------------------------------------------------
         # Table selection
@@ -379,6 +418,17 @@ def register_gcp_callbacks(app, store: GCPStore):
             if not selected_rows:
                 return _no_change_return(
                     collection_active,
+                    selected_id=None,
+                    delete_disabled=True,
+                )
+
+            if len(selected_rows) > 1:
+                return _no_change_return(
+                    collection_active,
+                    status=(
+                        f"{len(selected_rows)} GCPs selected for export. "
+                        "Select one GCP to enable deletion."
+                    ),
                     selected_id=None,
                     delete_disabled=True,
                 )
@@ -401,9 +451,19 @@ def register_gcp_callbacks(app, store: GCPStore):
         # Delete selected GCP
         # -------------------------------------------------
         if triggered == "delete-gcp-button":
-            gcp_id = selected_gcp_id
-            if not gcp_id and selected_rows:
-                gcp_id = selected_rows[0].get("gcp_id")
+            # Use the current grid selection, not the cached single-ID store.
+            # This closes the small race between multi-select and delete clicks.
+            if len(selected_rows) > 1:
+                return _no_change_return(
+                    collection_active,
+                    status=(
+                        f"{len(selected_rows)} GCPs are selected. "
+                        "Select exactly one GCP to delete."
+                    ),
+                    selected_id=None,
+                    delete_disabled=True,
+                )
+            gcp_id = selected_rows[0].get("gcp_id") if selected_rows else None
 
             if not gcp_id:
                 return _no_change_return(
@@ -413,18 +473,17 @@ def register_gcp_callbacks(app, store: GCPStore):
                     delete_disabled=True,
                 )
 
-            try:
-                student_id = int(GCP_STUDENT_ID)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    "GCP_STUDENT_ID must contain a valid user_id."
-                ) from exc
+            if not current_user.is_authenticated:
+                raise PermissionError(
+                    "Authentication is required to manage GCPs."
+                )
+            student_id = int(current_user.get_id())
 
             try:
                 store.delete(
                     gcp_id,
                     requester_id=student_id,
-                    requester_role="student",
+                    requester_role=current_user.role,
                 )
             except PermissionError:
                 return _no_change_return(
@@ -441,7 +500,7 @@ def register_gcp_callbacks(app, store: GCPStore):
                     delete_disabled=True,
                 )
 
-            records = store.list()
+            records = store.list_for_student(int(current_user.get_id()))
 
             return (
                 None,
@@ -642,78 +701,20 @@ def register_gcp_callbacks(app, store: GCPStore):
             if not pending:
                 return _no_change_return(
                     collection_active,
-                    status="No pending GCP to confirm.",
+                    status="No pending GCP to annotate.",
                     selected_id=selected_gcp_id,
                     delete_disabled=not bool(selected_gcp_id),
                 )
 
-            try:
-                student_id = int(GCP_STUDENT_ID)
-            except (TypeError, ValueError) as exc:
-                raise ValueError(
-                    "GCP_STUDENT_ID must contain a valid user_id."
-                ) from exc
-
-            try:
-                reference_db_id, historical_db_id = _resolve_layer_ids(
-                    pending,
-                    reference_registry,
-                    historical_registry,
-                )
-
-                pixel, line = _historical_pixel_line(
-                    historical_registry,
-                    pending.get("historical_layer_id"),
-                    pending["historical"],
-                )
-
-                record = build_gcp_record(
-                    reference_position=[
-                        pending["reference"]["lat"],
-                        pending["reference"]["lon"],
-                    ],
-                    historical_position=[
-                        pending["historical"]["lat"],
-                        pending["historical"]["lon"],
-                    ],
-                    historical_pixel=pixel,
-                    historical_line=line,
-                    student_id=str(student_id),
-                    reference_layer_id=str(reference_db_id),
-                    historical_layer_id=str(historical_db_id),
-                )
-
-                saved = store.create(record)
-                records = store.list()
-
-            except Exception as exc:
-                return _no_change_return(
-                    collection_active,
-                    status=f"Could not confirm GCP: {exc}",
-                    confirm_disabled=False,
-                    cancel_disabled=False,
-                    selected_id=selected_gcp_id,
-                    delete_disabled=not bool(selected_gcp_id),
-                )
-
-            status = (
-                f"Confirmed {saved['gcp_id']} — "
-                f"offset: {saved['offset_m']:.2f} m"
-            )
-            if collection_active:
-                status += " | Ready for next point."
-
-            return (
-                None,
-                records,
-                status,
-                True,
-                True,
-                True,
+            # Persistence is delegated to callbacks.gcp_context. The modal
+            # requires a category and commits the geometry + context together.
+            return _no_change_return(
                 collection_active,
-                "Stop GCP" if collection_active else "Add GCP",
-                None,
-                True,
+                status="Select a semantic context category and save the GCP in the context window.",
+                confirm_disabled=False,
+                cancel_disabled=False,
+                selected_id=selected_gcp_id,
+                delete_disabled=not bool(selected_gcp_id),
             )
 
         # -------------------------------------------------
@@ -757,28 +758,23 @@ def register_gcp_callbacks(app, store: GCPStore):
     # -----------------------------------------------------
 
     @app.callback(
-        Output("reference-gcp-layer", "children"),
-        Output("historical-gcp-layer", "children"),
+        Output("reference-pending-gcp-layer", "children"),
+        Output("historical-pending-gcp-layer", "children"),
         Output("gcp-table", "rowData"),
         Input("gcp-records", "data"),
         Input("gcp-pending", "data"),
         Input("gcp-selected-id", "data"),
+        Input("gcp-collection-active", "data"),
     )
-    def render_gcp_state(records, pending, selected_gcp_id):
+    def render_gcp_state(records, pending, selected_gcp_id, collection_active):
         records = records or []
 
-        reference_children = build_gcp_layer_children(
-            records,
-            pending,
-            selected_gcp_id,
-            "reference",
-        )
-        historical_children = build_gcp_layer_children(
-            records,
-            pending,
-            selected_gcp_id,
-            "historical",
-        )
-        rows = [gcp_table_row(record) for record in records]
+        reference_children = build_pending_gcp_layer_children(pending, "reference")
+        historical_children = build_pending_gcp_layer_children(pending, "historical")
+        # Starting or stopping collection only changes how confirmed map
+        # features interact. Do not rewrite table rowData and disturb selection.
+        rows = no_update if ctx.triggered_id == "gcp-collection-active" else [
+            gcp_table_row(record) for record in records
+        ]
 
         return reference_children, historical_children, rows

@@ -1,0 +1,47 @@
+/* Cluster density: each increasing size is visibly darker than the previous. */
+.marker-cluster-small,
+.marker-cluster-medium,
+.marker-cluster-large {
+    border-radius: 50%;
+    box-shadow: 0 1px 5px rgba(20, 83, 45, 0.20);
+}
+
+.marker-cluster-small {
+    background-color: rgba(220, 252, 231, 0.78) !important;
+}
+.marker-cluster-small div {
+    background-color: #dcfce7 !important;
+    color: #166534 !important;
+    border: 2px solid rgba(255, 255, 255, 0.98);
+    border-radius: 50%;
+    font-weight: 700;
+}
+
+.marker-cluster-medium {
+    background-color: rgba(74, 222, 128, 0.82) !important;
+}
+.marker-cluster-medium div {
+    background-color: #22c55e !important;
+    color: #052e16 !important;
+    border: 2px solid rgba(255, 255, 255, 0.98);
+    border-radius: 50%;
+    font-weight: 700;
+}
+
+.marker-cluster-large {
+    background-color: rgba(22, 101, 52, 0.88) !important;
+}
+.marker-cluster-large div {
+    background-color: #166534 !important;
+    color: #ffffff !important;
+    border: 2px solid rgba(255, 255, 255, 0.98);
+    border-radius: 50%;
+    font-weight: 700;
+}
+
+/* The two shared-GCP count messages are intentionally removed from the page. */
+#shared-gcp-status,
+#shared-gcp-reference-status,
+#shared-gcp-historical-status {
+    display: none !important;
+}
