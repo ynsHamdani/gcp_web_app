@@ -53,6 +53,14 @@ if not 1 <= APP_PORT <= 65535:
 
 APP_BASE_URL = os.getenv("APP_BASE_URL", f"http://127.0.0.1:{APP_PORT}").rstrip("/")
 TITILER_URL = os.getenv("TITILER_URL", "http://127.0.0.1:8000").rstrip("/")
+
+# Add TITILER_PUBLIC_URL to to communicate inside the container with such service
+TITILER_PUBLIC_URL = os.getenv(
+    "TITILER_PUBLIC_URL",
+    TITILER_URL
+).rstrip("/")
+
+
 SECRET_KEY = os.getenv("GCP_SECRET_KEY", "").strip()
 RASTER_SIGNING_KEY = os.getenv("RASTER_SIGNING_KEY", "").strip()
 # The CARTO key is read only from the local, git-ignored .env file.

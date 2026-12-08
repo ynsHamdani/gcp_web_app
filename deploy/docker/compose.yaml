@@ -1,0 +1,107 @@
+name: gcp-web
+
+services:
+  app:
+    image: gcp-web-runtime:local
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile
+    command:
+      - gunicorn
+      - --bind
+      - 0.0.0.0:8050
+      - --workers
+      - "1"
+      - --threads
+      - "4"
+      - --timeout
+      - "180"
+      - app1:server
+    env_file:
+      - ../config/.env.docker
+    environment:
+      GCP_CONFIG_FILE: /app/deploy/config/database.yaml
+      APP_BASE_URL: http://app:8050
+      TITILER_URL: http://titiler:8000
+    volumes:
+      - app_data:/app/data
+      - ../config/database.yaml:/app/deploy/config/database.yaml:ro
+    expose:
+      - "8050"
+    extra_hosts:
+      # Supports Option B: a PostgreSQL service installed on the Docker host.
+      - "host.docker.internal:host-gateway"
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - micromamba
+        - run
+        - -n
+        - gcp-web-runtime
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8050/login', timeout=5).read(1)"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+  titiler:
+    image: gcp-web-runtime:local
+    pull_policy: never
+    command:
+      - uvicorn
+      - titiler.application.main:app
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --workers
+      - "1"
+    expose:
+      - "8000"
+    init: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        - CMD
+        - micromamba
+        - run
+        - -n
+        - gcp-web-runtime
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5).read(1)"
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    depends_on:
+      app:
+        condition: service_healthy
+      titiler:
+        condition: service_healthy
+    ports:
+      # Local-development binding only: this service is not exposed to the LAN.
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  app_data:
+  caddy_data:
+  caddy_config:

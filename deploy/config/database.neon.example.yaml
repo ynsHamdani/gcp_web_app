@@ -1,0 +1,16 @@
+# Option A (PRIMARY): Neon PostgreSQL / PostGIS.
+# Copy this file to deploy/config/database.yaml and fill in your Neon values.
+# Keep database.yaml out of Git.
+
+database:
+  host: YOUR_NEON_ENDPOINT.neon.tech
+  port: 5432
+  name: gcp_web_app
+  user: YOUR_NEON_RUNTIME_USER
+  password: REPLACE_WITH_NEON_RUNTIME_PASSWORD
+  sslmode: require
+  channel_binding: require
+  connect_timeout_seconds: 10
+  min_pool_size: 1
+  max_pool_size: 5
+  pool_timeout_seconds: 10

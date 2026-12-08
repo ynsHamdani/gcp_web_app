@@ -1,0 +1,38 @@
+# Git and local development state
+.git/
+.gitignore
+.venv/
+**/.venv/
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+**/.pytest_cache/
+.coverage
+htmlcov/
+
+# Local secrets and runtime configuration
+.env
+.env.*
+config.yaml
+config-prod.yml
+config-prod.yaml
+deploy/config/.env.docker
+deploy/config/.env.postgres
+deploy/config/database.yaml
+
+# Runtime data and bulky local artifacts
+data/
+**/data/
+*.tif
+*.tiff
+backups/
+
+# Tests are run in the developer environment, not shipped in the runtime image
+tests/
+
+# Editor / OS noise
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

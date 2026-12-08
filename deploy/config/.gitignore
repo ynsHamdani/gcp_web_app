@@ -1,0 +1,4 @@
+# Local-only credentials and selected database configuration.
+.env.docker
+.env.postgres
+database.yaml

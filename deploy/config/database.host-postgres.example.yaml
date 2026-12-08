@@ -1,0 +1,17 @@
+# Option B: PostgreSQL installed directly on the Docker host.
+# This file assumes Docker Desktop / Docker Engine resolves host.docker.internal.
+# Configure PostgreSQL listen_addresses, pg_hba.conf and the host firewall so
+# Docker containers can connect. Adjust SSL settings to match the server.
+
+database:
+  host: host.docker.internal
+  port: 5432
+  name: gcp_web_app
+  user: YOUR_POSTGRES_APP_USER
+  password: REPLACE_WITH_DATABASE_PASSWORD
+  sslmode: disable
+  channel_binding: disable
+  connect_timeout_seconds: 10
+  min_pool_size: 1
+  max_pool_size: 5
+  pool_timeout_seconds: 10

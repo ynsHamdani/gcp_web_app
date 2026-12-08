@@ -1,0 +1,17 @@
+# Option C: PostgreSQL/PostGIS provided by deploy/docker/compose.postgres.yaml.
+# This example matches the local-only .env.postgres.example credentials.
+# It is not ready for application use until the database schema and restricted
+# runtime role have been initialized in the separate database-bootstrap stage.
+
+database:
+  host: db
+  port: 5432
+  name: gcp_web_app
+  user: gcp_web_admin
+  password: REPLACE_WITH_THE_SAME_PASSWORD_AS_ENV_POSTGRES
+  sslmode: disable
+  channel_binding: disable
+  connect_timeout_seconds: 10
+  min_pool_size: 1
+  max_pool_size: 5
+  pool_timeout_seconds: 10

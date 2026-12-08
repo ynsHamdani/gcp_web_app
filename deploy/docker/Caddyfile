@@ -1,0 +1,13 @@
+# Local-only reverse proxy. The Compose file binds this listener to 127.0.0.1.
+# /tiles is removed before requests are forwarded to TiTiler.
+:80 {
+    encode zstd gzip
+
+    handle_path /tiles/* {
+        reverse_proxy titiler:8000
+    }
+
+    handle {
+        reverse_proxy app:8050
+    }
+}

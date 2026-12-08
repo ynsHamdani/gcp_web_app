@@ -1,0 +1,33 @@
+# Optional local PostGIS service (Option C).
+# This file only starts the database infrastructure. A portable application
+# schema/bootstrap and restricted runtime-role setup must be completed before
+# switching the Dash app to this database.
+services:
+  db:
+    image: postgis/postgis:18-3.7
+    profiles:
+      - postgres
+    env_file:
+      - ../config/.env.postgres
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      # PostgreSQL 18+ uses /var/lib/postgresql as its data volume path.
+      - postgres_data:/var/lib/postgresql
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"'
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  app:
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  postgres_data:

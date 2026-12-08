@@ -41,6 +41,7 @@ from config import (
     TEMP_RASTER_DIR,
     TEMP_RASTER_STAGING_DIR,
     TEMP_RASTER_TTL_HOURS,
+    TITILER_PUBLIC_URL
 )
 
 
@@ -662,7 +663,7 @@ def get_titiler_asset(
     # -----------------------------------------------------
 
     tile_url = (
-        f"{base_url}/cog/tiles/WebMercatorQuad/"
+        f"{TITILER_PUBLIC_URL}/cog/tiles/WebMercatorQuad/"
         f"{{z}}/{{x}}/{{y}}.png"
         f"?url={quote(raster_url, safe='')}"
         f"{band_params}"

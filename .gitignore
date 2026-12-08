@@ -8,9 +8,14 @@ data/
 *.log
 prj_str.txt
 
-
+# Deployement files
+/deploy/config/.env.docker
+/deploy/config/database.yaml
+/deploy/config/.env.postgres
 # Local database credentials
 config.yaml
 config-prod.yaml
 examples-test/
+
+
 
